@@ -505,6 +505,27 @@ th {
   flex-wrap: wrap;
 }
 
+.sos-card {
+  border: 2px solid var(--red-600);
+  background: linear-gradient(135deg, #fff 0%, #fff5f4 100%);
+}
+
+.btn-sos {
+  min-height: 48px;
+  background: var(--red-600);
+  border-color: var(--red-600);
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
+}
+
+.btn-sos:hover { background: var(--red-700); }
+
+.agency-select { max-height: 220px; overflow-y: auto; border: 1px solid var(--slate-300); border-radius: 9px; padding: 8px; }
+.agency-option { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 7px; border-radius: 7px; }
+.agency-option:hover { background: var(--slate-100); }
+.agency-option input { width: auto; }
+.distance-badge { margin-left: auto; color: var(--green-600); font-weight: 700; white-space: nowrap; }
+
 @media (max-width: 760px) {
   .topbar-inner {
     gap: 10px;

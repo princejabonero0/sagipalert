@@ -20,7 +20,7 @@ if ($q !== '') {
     $like = '%' . $q . '%';
     array_push($params, $like, $like, $like);
 }
-$sql = "SELECT i.*, r.full_name AS reporter FROM incidents i JOIN users r ON r.id = i.reporter_id $join
+$sql = "SELECT i.*, COALESCE(r.full_name, i.reporter_name, 'Guest resident') AS reporter FROM incidents i LEFT JOIN users r ON r.id = i.reporter_id $join
         WHERE " . implode(' AND ', $where) . ' ORDER BY i.created_at DESC LIMIT 200';
 $st = db()->prepare($sql);
 $st->execute($params);

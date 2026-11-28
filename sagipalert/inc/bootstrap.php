@@ -109,6 +109,13 @@ function audit(string $action, string $details = '', ?int $uid = null): void {
 
 // ---- Notifications ----
 function notify(int $userId, string $message, ?int $incidentId = null): void {
+    // Guest reports do not have a users-table account; skip in-app notifications.
+    if (!$userId || $userId <= 0) return;
+
+    $check = db()->prepare('SELECT 1 FROM users WHERE id = ? AND is_active = 1');
+    $check->execute([$userId]);
+    if (!$check->fetchColumn()) return;
+
     $st = db()->prepare('INSERT INTO notifications (user_id, incident_id, message) VALUES (?,?,?)');
     $st->execute([$userId, $incidentId, mb_substr($message, 0, 255)]);
 }
@@ -214,4 +221,33 @@ function can_manage_incident_action(array $u, int $incidentId, bool $requireAssi
         return is_assigned_responder_for_incident($u, $incidentId);
     }
     return false;
+}
+
+function recommend_agencies(array $incident): array {
+    $rules = [
+        'Vehicular Accident' => ['Police and Public Safety','Medical and Healthcare','Municipal Disaster and Emergency Management','Fire Protection and Rescue'],
+        'Fire' => ['Fire Protection and Rescue','Municipal Disaster and Emergency Management','Medical and Healthcare','Police and Public Safety','Barangay Emergency Response'],
+        'Medical Emergency' => ['Medical and Healthcare','Municipal Disaster and Emergency Management'],
+        'Flood' => ['Municipal Disaster and Emergency Management','Barangay Emergency Response','Fire Protection and Rescue'],
+        'Landslide' => ['Municipal Disaster and Emergency Management','Fire Protection and Rescue','Medical and Healthcare','Police and Public Safety'],
+        'Drowning' => ['Municipal Disaster and Emergency Management','Fire Protection and Rescue','Medical and Healthcare'],
+        'Missing Person' => ['Police and Public Safety','Barangay Emergency Response','Municipal Disaster and Emergency Management'],
+        'Crime / Public Safety' => ['Police and Public Safety','Medical and Healthcare'],
+        'Earthquake' => ['Municipal Disaster and Emergency Management','Fire Protection and Rescue','Police and Public Safety','Medical and Healthcare','Barangay Emergency Response'],
+        'Structural Collapse' => ['Municipal Disaster and Emergency Management','Fire Protection and Rescue','Police and Public Safety','Medical and Healthcare'],
+        'Electrical Hazard' => ['Utility and Infrastructure','Fire Protection and Rescue','Police and Public Safety'],
+        'Utility Emergency' => ['Utility and Infrastructure','Municipal Disaster and Emergency Management'],
+    ];
+    $categories = $rules[$incident['incident_type']] ?? ['Municipal Disaster and Emergency Management'];
+    $pdo = db();
+    $placeholders = implode(',', array_fill(0,count($categories),'?'));
+    $st = $pdo->prepare("SELECT a.* FROM agencies a WHERE a.is_active=1 AND a.verification_status='Verified' AND a.category IN ($placeholders) ORDER BY FIELD(a.category," . implode(',', array_fill(0,count($categories),'?')) . ')');
+    $params = array_merge($categories, $categories);
+    $st->execute($params);
+    $agencies = $st->fetchAll();
+    foreach ($agencies as &$agency) {
+        $agency['recommendation_reason'] = 'Recommended for ' . $incident['incident_type'] . ' response';
+    }
+    unset($agency);
+    return $agencies;
 }

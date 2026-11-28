@@ -14,19 +14,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $email = strtolower(trim($_POST['email'] ?? ''));
         $role = $_POST['role'] ?? '';
         $unit = trim($_POST['responder_unit'] ?? '');
+        $responderLat = is_numeric($_POST['responder_latitude'] ?? '') ? (float)$_POST['responder_latitude'] : null;
+        $responderLng = is_numeric($_POST['responder_longitude'] ?? '') ? (float)$_POST['responder_longitude'] : null;
         $pass = (string)($_POST['password'] ?? '');
         if (mb_strlen($name) < 2) $errors[] = 'Enter a full name.';
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = 'Enter a valid email.';
         if (!in_array($role, $roles, true)) $errors[] = 'Choose a role.';
         if (strlen($pass) < 8 || !preg_match('/[A-Za-z]/', $pass) || !preg_match('/\d/', $pass)) $errors[] = 'Password needs 8+ characters with letters and numbers.';
+        if ($role === 'responder' && (($responderLat === null) !== ($responderLng === null))) $errors[] = 'Enter both base latitude and longitude.';
+        if ($responderLat !== null && ($responderLat < -90 || $responderLat > 90 || $responderLng < -180 || $responderLng > 180)) $errors[] = 'Responder base coordinates are invalid.';
         if (!$errors) {
             $chk = $pdo->prepare('SELECT 1 FROM users WHERE email = ?');
             $chk->execute([$email]);
             if ($chk->fetchColumn()) $errors[] = 'Email already exists.';
         }
         if (!$errors) {
-            $pdo->prepare('INSERT INTO users (full_name, email, role, password_hash, responder_unit) VALUES (?,?,?,?,?)')
-                ->execute([$name, $email, $role, password_hash($pass, PASSWORD_DEFAULT), $role === 'responder' ? ($unit ?: null) : null]);
+            $pdo->prepare('INSERT INTO users (full_name, email, role, password_hash, responder_unit, responder_latitude, responder_longitude) VALUES (?,?,?,?,?,?,?)')
+                ->execute([$name, $email, $role, password_hash($pass, PASSWORD_DEFAULT), $role === 'responder' ? ($unit ?: null) : null, $role === 'responder' ? $responderLat : null, $role === 'responder' ? $responderLng : null]);
             audit('user_create', "Created $role account $email");
             flash('User created.');
             redirect('users.php');
@@ -48,6 +52,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('UPDATE users SET is_active = ?, failed_logins = 0, locked_until = NULL WHERE id = ?')->execute([$new, $target]);
                 audit('user_toggle', ($new ? 'Enabled ' : 'Disabled ') . $t['email']);
                 flash($new ? 'Account enabled.' : 'Account disabled.');
+            } elseif ($action === 'location' && $t['role'] === 'responder') {
+                $lat = trim($_POST['responder_latitude'] ?? '');
+                $lng = trim($_POST['responder_longitude'] ?? '');
+                $latValue = $lat !== '' && is_numeric($lat) ? (float)$lat : null;
+                $lngValue = $lng !== '' && is_numeric($lng) ? (float)$lng : null;
+                if (($latValue === null) !== ($lngValue === null) || ($latValue !== null && ($latValue < -90 || $latValue > 90 || $lngValue < -180 || $lngValue > 180))) {
+                    flash('Enter both valid base coordinates or leave both blank.', 'error');
+                } else {
+                    $pdo->prepare('UPDATE users SET responder_latitude=?, responder_longitude=? WHERE id=?')->execute([$latValue, $lngValue, $target]);
+                    audit('responder_location', "Updated base location for {$t['email']}");
+                    flash('Responder base location updated.');
+                }
             } elseif ($action === 'reset') {
                 $pw = (string)($_POST['new_password'] ?? '');
                 if (strlen($pw) < 8 || !preg_match('/[A-Za-z]/', $pw) || !preg_match('/\d/', $pw)) {
@@ -76,7 +92,9 @@ require __DIR__ . '/inc/header.php';
     <div><label>Full name</label><input name="full_name" required></div>
     <div><label>Email</label><input type="email" name="email" required></div>
     <div><label>Role</label><select name="role"><?php foreach ($roles as $r): ?><option value="<?= $r ?>"><?= ucfirst($r) ?></option><?php endforeach; ?></select></div>
-    <div><label>Responder unit (if responder)</label><input name="responder_unit" placeholder="e.g. BFP, MDRRMO, Barangay Tanod"></div>
+    <div><label>Responder agency / unit</label><input name="responder_unit" placeholder="e.g. BFP, MDRRMO, San Lucas Hospital"></div>
+    <div><label>Base latitude (responder only)</label><input name="responder_latitude" inputmode="decimal" placeholder="10.2844"></div>
+    <div><label>Base longitude (responder only)</label><input name="responder_longitude" inputmode="decimal" placeholder="123.8391"></div>
     <div><label>Temporary password</label><input type="password" name="password" required></div>
   </div>
   <p><button class="btn">Create user</button></p>
@@ -104,6 +122,14 @@ require __DIR__ . '/inc/header.php';
       <form method="post" class="inline" onsubmit="var p=prompt('New password for <?= e(addslashes($x['full_name'])) ?> (8+ chars, letters and numbers):');if(!p)return false;this.new_password.value=p;return true;">
         <?= csrf_field() ?><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="<?= (int)$x['id'] ?>"><input type="hidden" name="new_password">
         <button class="btn btn-alt btn-sm">Reset password</button></form>
+      <?php if ($x['role'] === 'responder'): ?>
+      <form method="post" class="inline">
+        <?= csrf_field() ?><input type="hidden" name="action" value="location"><input type="hidden" name="user_id" value="<?= (int)$x['id'] ?>">
+        <input name="responder_latitude" inputmode="decimal" placeholder="Base latitude" value="<?= e($x['responder_latitude'] ?? '') ?>" style="width:115px">
+        <input name="responder_longitude" inputmode="decimal" placeholder="Base longitude" value="<?= e($x['responder_longitude'] ?? '') ?>" style="width:115px">
+        <button class="btn btn-alt btn-sm">Save location</button>
+      </form>
+      <?php endif; ?>
     </td>
   </tr>
   <?php endforeach; ?>

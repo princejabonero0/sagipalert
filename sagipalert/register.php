@@ -13,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (mb_strlen($name) < 2) $errors[] = 'Please enter your full name.';
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = 'Please enter a valid email address.';
-    if ($phone !== '' && !preg_match('/^[0-9+\-\s()]{7,20}$/', $phone)) $errors[] = 'Phone number format is invalid.';
+    if (!preg_match('/^[0-9+\-\s()]{7,20}$/', $phone)) $errors[] = 'A valid mobile number is required.';
     if (strlen($pass) < 8 || !preg_match('/[A-Za-z]/', $pass) || !preg_match('/\d/', $pass)) $errors[] = 'Password must be at least 8 characters and contain letters and numbers.';
     if ($pass !== $pass2) $errors[] = 'Passwords do not match.';
     if (!$errors) {
@@ -44,7 +44,7 @@ require __DIR__ . '/inc/header.php';
     <?= csrf_field() ?>
     <label>Full name</label><input name="full_name" required value="<?= e($_POST['full_name'] ?? '') ?>">
     <label>Email</label><input type="email" name="email" required value="<?= e($_POST['email'] ?? '') ?>">
-    <label>Mobile number (optional)</label><input name="phone" value="<?= e($_POST['phone'] ?? '') ?>">
+    <label>Mobile number (required)</label><input name="phone" required pattern="[0-9+() -]{7,20}" inputmode="tel" value="<?= e($_POST['phone'] ?? '') ?>">
     <label>Password</label><input type="password" name="password" required minlength="8">
     <label>Confirm password</label><input type="password" name="password2" required minlength="8">
     <p><button class="btn" type="submit">Register</button> <a href="login.php">Back to login</a></p>

@@ -26,9 +26,12 @@ function nav_link(string $file, string $label, string $self): string {
       <?= nav_link('dashboard.php', 'Dashboard', $self) ?>
       <?php if ($u['role'] === 'resident'): ?>
         <?= nav_link('report.php', 'Report Incident', $self) ?>
+        <?= nav_link('report.php#sos-form', 'SOS', $self) ?>
       <?php endif; ?>
       <?= nav_link('incidents.php', $u['role'] === 'resident' ? 'My Reports' : ($u['role'] === 'responder' ? 'My Assignments' : 'Incidents'), $self) ?>
       <?php if (is_staff($u)): ?>
+        <?= nav_link('agencies.php', 'Agencies', $self) ?>
+        <?= nav_link('barangays.php', 'Barangays', $self) ?>
         <?= nav_link('reports.php', 'Reports', $self) ?>
       <?php endif; ?>
       <?php if ($u['role'] === 'admin'): ?>
@@ -45,6 +48,12 @@ function nav_link(string $file, string $label, string $self): string {
       </div>
       <a href="logout.php" class="btn btn-sm btn-ghost">Log out</a>
     </div>
+    <?php else: ?>
+    <nav class="main-nav" aria-label="Public navigation">
+      <?= nav_link('report.php#sos-form', 'SOS', $self) ?>
+      <?= nav_link('report.php', 'Report Emergency', $self) ?>
+      <?= nav_link('login.php', 'Log in', $self) ?>
+    </nav>
     <?php endif; ?>
   </div>
 </header>

@@ -1,14 +1,19 @@
 <?php
 require __DIR__ . '/inc/bootstrap.php';
-$u = require_login();
+$loggedUser = current_user();
+$u = $loggedUser ?: ['id' => 0, 'role' => 'guest', 'full_name' => 'Guest', 'phone' => ''];
+$trackingToken = trim((string)($_GET['token'] ?? ($_POST['token'] ?? '')));
 $pdo = db();
 
 $id = (int)($_GET['id'] ?? 0);
-$st = $pdo->prepare('SELECT i.*, r.full_name AS reporter, r.phone AS reporter_phone, v.full_name AS verifier
-    FROM incidents i JOIN users r ON r.id = i.reporter_id LEFT JOIN users v ON v.id = i.verified_by WHERE i.id = ?');
+$st = $pdo->prepare('SELECT i.*, r.full_name AS reporter, COALESCE(i.reporter_phone, r.phone) AS reporter_phone, v.full_name AS verifier
+    FROM incidents i LEFT JOIN users r ON r.id = i.reporter_id LEFT JOIN users v ON v.id = i.verified_by WHERE i.id = ?');
 $st->execute([$id]);
 $inc = $st->fetch();
-if (!$inc || !can_view_incident($u, $inc)) {
+$isGuest = !$loggedUser;
+$guestAllowed = $isGuest && $inc && !empty($inc['tracking_token']) && $trackingToken !== '' && hash_equals((string)$inc['tracking_token'], $trackingToken);
+if ($isGuest && in_array($trackingToken, $_SESSION['guest_tracking_tokens'] ?? [], true)) $guestAllowed = true;
+if (!$inc || (!$guestAllowed && !can_view_incident($u, $inc))) {
     http_response_code(404);
     exit('Incident not found or you do not have access to it.');
 }
@@ -17,14 +22,14 @@ $staff = is_staff($u);
 $isResponder = $u['role'] === 'responder';
 $isOwner = $u['role'] === 'resident' && (int)$inc['reporter_id'] === (int)$u['id'];
 $open = in_array($inc['status'], ['Verified', 'Assigned', 'Responding'], true);
-$back = 'incident.php?id=' . $id;
+$back = 'incident.php?id=' . $id . ($isGuest ? '&token=' . urlencode($trackingToken) : '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = trim((string)($_POST['action'] ?? ''));
     $uid = (int)$u['id'];
 
-    if (!in_array($action, ['verify', 'reject', 'assign', 'accept', 'update', 'resolve', 'archive', 'upload'], true)) {
+    if (!in_array($action, ['verify', 'reject', 'assign', 'accept', 'agency_status', 'update', 'resolve', 'archive', 'upload'], true)) {
         http_response_code(400);
         exit('Invalid action selected.');
     }
@@ -59,24 +64,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($staff && $action === 'assign' && $open) {
-        $rid = (int)($_POST['responder_id'] ?? 0);
+        $responderIds = array_values(array_unique(array_filter(array_map('intval', $_POST['responder_ids'] ?? []))));
         $instr = trim($_POST['instructions'] ?? '');
-        $chk = $pdo->prepare("SELECT full_name FROM users WHERE id = ? AND role = 'responder' AND is_active = 1");
-        $chk->execute([$rid]);
-        $rname = $chk->fetchColumn();
-        if (!$rname) { flash('Choose a valid responder.', 'error'); redirect($back); }
-        $dup = $pdo->prepare('SELECT 1 FROM assignments WHERE incident_id = ? AND responder_id = ?');
-        $dup->execute([$id, $rid]);
-        if ($dup->fetchColumn()) { flash('That responder is already assigned.', 'error'); redirect($back); }
-        if ($inc['status'] === 'Verified' && !update_incident_status($id, 'Assigned', $uid)) {
-            flash('This incident cannot be assigned in its current status.', 'error'); redirect($back);
+        $priority = in_array($_POST['priority'] ?? '', ['Low','Medium','High','Critical'], true) ? $_POST['priority'] : 'Medium';
+        if (!$responderIds) { flash('Choose at least one responder or agency.', 'error'); redirect($back); }
+
+        $assignedNames = [];
+        $newAssignments = 0;
+        foreach ($responderIds as $rid) {
+            $chk = $pdo->prepare("SELECT full_name, agency_id FROM users WHERE id = ? AND role = 'responder' AND is_active = 1");
+            $chk->execute([$rid]);
+            $responder = $chk->fetch();
+            if (!$responder) continue;
+            $rname = $responder['full_name'];
+            $agencyId = $responder['agency_id'] ? (int)$responder['agency_id'] : null;
+
+            $dup = $pdo->prepare('SELECT 1 FROM assignments WHERE incident_id = ? AND responder_id = ?');
+            $dup->execute([$id, $rid]);
+            if ($dup->fetchColumn()) continue;
+
+            if ($inc['status'] === 'Verified' && $newAssignments === 0 && !update_incident_status($id, 'Assigned', $uid)) {
+                flash('This incident cannot be assigned in its current status.', 'error'); redirect($back);
+            }
+            $responsibility = $instr ?: null;
+            $pdo->prepare('INSERT INTO assignments (incident_id, responder_id, agency_id, assigned_by, instructions, responsibility, priority, assignment_status, notified_at) VALUES (?,?,?,?,?,?,?,?,NOW())')
+                ->execute([$id, $rid, $agencyId, $uid, $instr ?: null, $responsibility, $priority, 'Notified']);
+            audit('assign_responder', "Incident #$id assigned to $rname", $uid);
+            notify($rid, "You were assigned to {$inc['incident_type']} incident {$inc['reference_no']} in {$inc['barangay']}.", $id);
+            $assignedNames[] = $rname;
+            $newAssignments++;
         }
-        $pdo->prepare('INSERT INTO assignments (incident_id, responder_id, assigned_by, instructions) VALUES (?,?,?,?)')
-            ->execute([$id, $rid, $uid, $instr ?: null]);
-        audit('assign_responder', "Incident #$id assigned to $rname", $uid);
-        notify($rid, "You were assigned to {$inc['incident_type']} incident {$inc['reference_no']} in {$inc['barangay']}.", $id);
-        notify((int)$inc['reporter_id'], "A responder has been assigned to your report {$inc['reference_no']}.", $id);
-        flash("Assigned $rname.");
+
+        if (!$newAssignments) { flash('Those responders are already assigned to this incident.', 'error'); redirect($back); }
+        notify((int)$inc['reporter_id'], count($assignedNames) > 1 ? "Multiple agency responders have been assigned to your report {$inc['reference_no']}." : "A responder has been assigned to your report {$inc['reference_no']}.", $id);
+        flash('Assigned ' . implode(', ', $assignedNames) . '.');
         redirect($back);
     }
 
@@ -119,14 +140,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $outcome = trim($_POST['outcome'] ?? '');
         if (mb_strlen($outcome) < 5) { flash('Describe the outcome before resolving.', 'error'); redirect($back); }
-        if (!update_incident_status($id, 'Resolved', $uid)) {
-            flash('This incident cannot be resolved in its current status.', 'error'); redirect($back);
+        $pdo->prepare("UPDATE assignments SET assignment_status='Completed', completed_at=NOW(), updated_at=NOW() WHERE incident_id=? AND responder_id=?")
+            ->execute([$id, $uid]);
+        $pending = $pdo->prepare("SELECT 1 FROM assignments WHERE incident_id=? AND assignment_status NOT IN ('Completed','Cancelled','Declined') LIMIT 1");
+        $pending->execute([$id]);
+        if (!$pending->fetchColumn()) {
+            if (!update_incident_status($id, 'Resolved', $uid)) {
+                flash('This incident cannot be resolved in its current status.', 'error'); redirect($back);
+            }
+            $pdo->prepare('UPDATE incidents SET outcome = ?, resolved_at = NOW() WHERE id = ?')->execute([$outcome, $id]);
+            notify((int)$inc['reporter_id'], "Your report {$inc['reference_no']} has been resolved.", $id);
+            notify_role(['dispatcher'], "{$inc['reference_no']} was marked Resolved after all agency assignments finished.", $id);
+            flash('All assignments completed. Incident marked as Resolved.');
+        } else {
+            $pdo->prepare('INSERT INTO response_updates (incident_id,user_id,note) VALUES (?,?,?)')->execute([$id,$uid,$outcome]);
+            notify_role(['dispatcher'], "Agency completed one assignment for {$inc['reference_no']}; other agency work remains.", $id);
+            flash('Your agency assignment completed; other agencies are still active.');
         }
-        $pdo->prepare('UPDATE incidents SET outcome = ?, resolved_at = NOW() WHERE id = ?')->execute([$outcome, $id]);
-        $pdo->prepare('UPDATE assignments SET completed_at = NOW() WHERE incident_id = ? AND completed_at IS NULL')->execute([$id]);
-        notify((int)$inc['reporter_id'], "Your report {$inc['reference_no']} has been resolved.", $id);
-        notify_role(['dispatcher'], "{$inc['reference_no']} was marked Resolved by {$u['full_name']}.", $id);
-        flash('Incident marked as Resolved.');
         redirect($back);
     }
 
@@ -166,7 +196,7 @@ $updates = $pdo->prepare('SELECT ru.*, u.full_name, u.role FROM response_updates
 $updates->execute([$id]);
 $updates = $updates->fetchAll();
 
-$history = $pdo->prepare('SELECT h.*, u.full_name FROM status_history h JOIN users u ON u.id = h.changed_by WHERE h.incident_id = ? ORDER BY h.changed_at');
+$history = $pdo->prepare('SELECT h.*, u.full_name FROM status_history h LEFT JOIN users u ON u.id = h.changed_by WHERE h.incident_id = ? ORDER BY h.changed_at');
 $history->execute([$id]);
 $history = $history->fetchAll();
 
@@ -174,7 +204,30 @@ $docs = $pdo->prepare('SELECT d.*, u.full_name FROM documents d JOIN users u ON 
 $docs->execute([$id]);
 $docs = $docs->fetchAll();
 
-$responders = $staff && $open ? $pdo->query("SELECT id, full_name, responder_unit FROM users WHERE role = 'responder' AND is_active = 1 ORDER BY full_name")->fetchAll() : [];
+$responders = [];
+if ($staff && $open) {
+    $responders = $pdo->query("SELECT id, full_name, responder_unit, responder_latitude, responder_longitude FROM users WHERE role = 'responder' AND is_active = 1 ORDER BY full_name")->fetchAll();
+    $incidentLat = $inc['latitude'] !== null ? (float)$inc['latitude'] : null;
+    $incidentLng = $inc['longitude'] !== null ? (float)$inc['longitude'] : null;
+    if ($incidentLat !== null && $incidentLng !== null) {
+        foreach ($responders as &$r) {
+            $r['distance_km'] = null;
+            if ($r['responder_latitude'] !== null && $r['responder_longitude'] !== null) {
+                $lat1 = deg2rad($incidentLat); $lon1 = deg2rad($incidentLng);
+                $lat2 = deg2rad((float)$r['responder_latitude']); $lon2 = deg2rad((float)$r['responder_longitude']);
+                $dlat = $lat2 - $lat1; $dlon = $lon2 - $lon1;
+                $a = sin($dlat/2)**2 + cos($lat1) * cos($lat2) * sin($dlon/2)**2;
+                $r['distance_km'] = 6371 * 2 * atan2(sqrt($a), sqrt(1-$a));
+            }
+        }
+        unset($r);
+        usort($responders, function($a, $b) {
+            if ($a['distance_km'] === null) return $b['distance_km'] === null ? 0 : 1;
+            if ($b['distance_km'] === null) return -1;
+            return $a['distance_km'] <=> $b['distance_km'];
+        });
+    }
+}
 $myAssignment = null;
 foreach ($assignments as $a) if ($isResponder && (int)$a['responder_id'] === (int)$u['id']) $myAssignment = $a;
 
@@ -197,7 +250,7 @@ require __DIR__ . '/inc/header.php';
         · <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=<?= e($inc['latitude']) ?>&amp;mlon=<?= e($inc['longitude']) ?>#map=17/<?= e($inc['latitude']) ?>/<?= e($inc['longitude']) ?>">View map</a></dd>
       <?php endif; ?>
       <dt>Occurred</dt><dd><?= e(date('M j, Y g:i A', strtotime($inc['incident_datetime']))) ?></dd>
-      <dt>Reported by</dt><dd><?= e($inc['reporter']) ?><?= $staff && $inc['reporter_phone'] ? ' · ' . e($inc['reporter_phone']) : '' ?></dd>
+      <dt>Reported by</dt><dd><?= e($inc['reporter'] ?: ($inc['reporter_name'] ?: 'Guest resident')) ?><?= $staff ? ' · ' . e($inc['reporter_phone'] ?: 'No phone provided') : '' ?></dd>
       <dt>Reported at</dt><dd><?= e(date('M j, Y g:i A', strtotime($inc['created_at']))) ?></dd>
       <?php if ($inc['verified_at']): ?>
       <dt>Verified by</dt><dd><?= e($inc['verifier']) ?> · <?= e(date('M j, g:i A', strtotime($inc['verified_at']))) ?></dd>
@@ -240,12 +293,14 @@ require __DIR__ . '/inc/header.php';
   <h2>Assigned responders</h2>
   <?php if (!$assignments): ?><p class="muted">No responders assigned yet.</p><?php else: ?>
   <table>
-    <tr><th>Responder</th><th>Unit</th><th>Assigned</th><th>Accepted</th><th>Instructions</th></tr>
+    <tr><th>Responder / Agency</th><th>Unit</th><th>Responsibility</th><th>Status</th><th>Priority</th><th>Assigned</th><th>Accepted</th></tr>
     <?php foreach ($assignments as $a): ?>
     <tr><td><?= e($a['full_name']) ?></td><td><?= e($a['responder_unit'] ?: '—') ?></td>
+      <td><?= e($a['responsibility'] ?? '—') ?></td>
+      <td><?= e($a['assignment_status'] ?? 'Pending') ?></td>
+      <td><?= e($a['priority'] ?? 'Medium') ?></td>
       <td><?= e(date('M j, g:i A', strtotime($a['assigned_at']))) ?><br><small class="muted">by <?= e($a['assigner']) ?></small></td>
-      <td><?= $a['accepted_at'] ? e(date('M j, g:i A', strtotime($a['accepted_at']))) : '<span class="muted">Pending</span>' ?></td>
-      <td><?= e($a['instructions'] ?: '—') ?></td></tr>
+      <td><?= $a['accepted_at'] ? e(date('M j, g:i A', strtotime($a['accepted_at']))) : '<span class="muted">Pending</span>' ?></td></tr>
     <?php endforeach; ?>
   </table>
   <?php endif; ?>
@@ -254,18 +309,35 @@ require __DIR__ . '/inc/header.php';
   <form method="post" class="noprint" style="margin-top:16px">
     <?= csrf_field() ?><input type="hidden" name="action" value="assign">
     <div class="row">
-      <div><label>Dispatch responder</label>
-        <select name="responder_id" required><option value="">Select responder…</option>
-          <?php foreach ($responders as $r): ?><option value="<?= (int)$r['id'] ?>"><?= e($r['full_name'] . ($r['responder_unit'] ? ' (' . $r['responder_unit'] . ')' : '')) ?></option><?php endforeach; ?>
-        </select></div>
-      <div><label>Instructions (optional)</label><input name="instructions"></div>
+      <div><label>Dispatch responders / agencies</label>
+        <div class="agency-select">
+          <?php foreach ($responders as $r): ?>
+          <label class="agency-option"><input type="checkbox" name="responder_ids[]" value="<?= (int)$r['id'] ?>">
+            <span><?= e($r['responder_unit'] ?: 'Unassigned agency') ?> — <?= e($r['full_name']) ?>
+            <?php if (isset($r['distance_km']) && $r['distance_km'] !== null): ?><small class="distance-badge">≈ <?= e(number_format($r['distance_km'], 1)) ?> km away</small><?php endif; ?></span>
+          </label>
+          <?php endforeach; ?>
+        </div></div>
+      <div>
+        <label>Assignment priority</label>
+        <select name="priority"><option>Low</option><option selected>Medium</option><option>High</option><option>Critical</option></select>
+        <label>Instructions (optional)</label>
+        <textarea name="instructions" rows="3" placeholder="Shared instructions for the selected agencies"></textarea>
+      </div>
     </div>
-    <p><button class="btn">Assign responder</button></p>
+    <p><button class="btn">Assign selected responders</button></p>
   </form>
   <?php endif; ?>
 
-  <?php if ($myAssignment && in_array($inc['status'], ['Assigned', 'Responding'], true) && !$myAssignment['accepted_at']): ?>
-  <form method="post" class="noprint"><?= csrf_field() ?><p><button class="btn btn-ok" name="action" value="accept">Accept assignment &amp; start responding</button></p></form>
+  <?php if ($myAssignment && in_array($inc['status'], ['Assigned', 'Responding'], true)): ?>
+  <form method="post" class="noprint">
+    <?= csrf_field() ?><input type="hidden" name="action" value="agency_status">
+    <div class="row">
+      <div><label>My assignment status</label><select name="assignment_status"><option>Acknowledged</option><option>Accepted</option><option>En Route</option><option>On Scene</option><option>Responding</option><option>Operation Ongoing</option><option>Completed</option><option>Declined</option></select></div>
+      <div><label>Decline reason (required for Declined)</label><input name="declined_reason"></div>
+    </div>
+    <p><button class="btn btn-ok">Update agency status</button></p>
+  </form>
   <?php endif; ?>
 </div>
 
@@ -326,5 +398,79 @@ require __DIR__ . '/inc/header.php';
   </form>
   <?php endif; ?>
 </div>
+
+<div class="card" id="live-tracking-card">
+  <h2>Responder live location</h2>
+  <p class="muted" id="tracking-status">Waiting for responder location…</p>
+  <div id="location-list"></div>
+  <iframe id="location-map" title="Responder map" style="width:100%;height:300px;border:1px solid #d1d5db;border-radius:10px" loading="lazy"></iframe>
+  <?php if ($isResponder): ?>
+  <p><button type="button" class="btn btn-alt" id="start-live-location">Share live location</button></p>
+  <?php endif; ?>
+</div>
+<script>
+(function () {
+  const incidentId = <?= (int)$id ?>;
+  const token = <?= json_encode($isGuest ? $trackingToken : '') ?>;
+  const api = 'api_locations.php?id=' + incidentId + (token ? '&token=' + encodeURIComponent(token) : '');
+  let watchId = null;
+
+  function loadLocations() {
+    fetch(api, {credentials: 'same-origin', cache: 'no-store'}).then(r => r.json()).then(data => {
+      if (!data.ok) return;
+      const list = document.getElementById('location-list');
+      const status = document.getElementById('tracking-status');
+      const map = document.getElementById('location-map');
+      if (!data.locations || !data.locations.length) { status.textContent = 'Waiting for responder location…'; map.src = 'about:blank'; list.innerHTML = ''; return; }
+      status.textContent = data.locations.length + ' responder location update' + (data.locations.length === 1 ? '' : 's') + ' received.';
+      list.innerHTML = data.locations.map(x => '<p><strong>' + escapeHtml(x.full_name) + '</strong>' + (x.responder_unit ? ' · ' + escapeHtml(x.responder_unit) : '') + '<br><small class="muted">Updated ' + escapeHtml(x.updated_at) + '</small></p>').join('');
+      const first = data.locations[0];
+      map.src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + (Number(first.longitude)-0.01) + '%2C' + (Number(first.latitude)-0.01) + '%2C' + (Number(first.longitude)+0.01) + '%2C' + (Number(first.latitude)+0.01) + '&layer=mapnik&marker=' + encodeURIComponent(first.latitude) + '%2C' + encodeURIComponent(first.longitude);
+    }).catch(() => { document.getElementById('tracking-status').textContent = 'Live location temporarily unavailable.'; });
+  }
+
+  function escapeHtml(value) { const div = document.createElement('div'); div.textContent = value == null ? '' : String(value); return div.innerHTML; }
+
+  loadLocations();
+  setInterval(loadLocations, 5000);
+
+  const shareButton = document.getElementById('start-live-location');
+  if (shareButton) {
+    shareButton.addEventListener('click', function () {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        this.text
+        this.textContent = 'Share live location';
+        document.getElementById('tracking-status').textContent = 'Live location sharing stopped.';
+        return;
+      }
+      if (!navigator.geolocation) { alert('Live location is not supported by this browser.'); return; }
+      if (!window.isSecureContext) { alert('Live GPS requires HTTPS or localhost. Open SagipAlert using https:// or localhost.'); return; }
+
+      this.textContent = 'Sharing live location…';
+      watchId = navigator.geolocation.watchPosition(function (pos) {
+        fetch(api, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({incident_id:incidentId, latitude:pos.coords.latitude, longitude:pos.coords.longitude, accuracy:pos.coords.accuracy})})
+          .then r => r.json().then(data => ({ok:r.ok, data:data})))
+          .then(result => {
+            if (!result.ok || !result.data.ok) {
+              document.getElementById('tracking-status').textContent = 'Sharing failed: ' + (result.data.error || 'API error');
+            } else {
+              document.getElementById('tracking-status').textContent = 'Live location is being shared.';
+              loadLocations();
+            }
+          })
+          .catch(() => { document.getElementById('tracking-status').textContent = 'Could not send location to SagipAlert.'; });
+      }, function (error) {
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        shareButton.textContent = 'Share live location';
+        const messages = {1:'Location permission was denied.', 2:'Your device could not determine its location.', 3:'Location request timed out.'};
+        document.getElementById('tracking-status').textContent = messages[error.code] || 'Location access is unavailable.';
+      }, {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
+    });
+  }
+})();
+</script>
 <p class="noprint"><button class="btn btn-alt" onclick="window.print()">Print incident record</button></p>
 <?php require __DIR__ . '/inc/footer.php'; ?>
