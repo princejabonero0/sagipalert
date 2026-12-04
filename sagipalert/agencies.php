@@ -33,38 +33,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (!$errors) {
             $pdo->prepare('INSERT INTO agencies (official_name,category,office_address,contact_number,contact_email,latitude,longitude,services,supported_incidents,operational_status,verification_status) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-                ->execute([$name,$category,$address ?: null,$phone ?: null,$email ?: null,$latValue,$lngValue,$services ?: null,$supported ?: null,'Offline','Pending Verification']);
+                ->execute([$name,$category,$address ?: null,$phone ?: null,$email ?: null,$latValue,$lngValue,$services ?: null,$supported ?: null,'Offline','Verified']);
             $agencyId = (int)$pdo->lastInsertId();
             foreach (array_map('intval', $_POST['barangay_ids'] ?? []) as $barangayId) {
                 if ($barangayId <= 0) continue;
                 $pdo->prepare('INSERT IGNORE INTO agency_coverage (agency_id,barangay_id,coverage_type) VALUES (?,? ,?)')->execute([$agencyId,$barangayId,'Primary']);
             }
-            audit('agency_create', "Created agency $name pending verification", (int)$u['id']);
-            flash('Agency created with Pending Verification status.');
+            audit('agency_create', "Created agency $name as verified", (int)$u['id']);
+            flash('Agency created and automatically verified.');
             redirect('agencies.php');
         }
-    }
-
-    if ($action === 'verify' && $u['role'] === 'admin') {
-        $agencyId = (int)($_POST['agency_id'] ?? 0);
-        $status = $_POST['verification_status'] ?? '';
-        if (in_array($status,['Verified','Pending Verification','Unverified','Inactive'],true)) {
-            $pdo->prepare('UPDATE agencies SET verification_status=?,last_verified_at=NOW(),last_verified_by=? WHERE id=?')->execute([$status,(int)$u['id'],$agencyId]);
-            audit('agency_verification', "Agency #$agencyId verification changed to $status", (int)$u['id']);
-            flash('Agency verification status updated.');
-        }
-        redirect('agencies.php');
-    }
-
-    if ($action === 'operational') {
-        $agencyId = (int)($_POST['agency_id'] ?? 0);
-        $status = $_POST['operational_status'] ?? '';
-        if (in_array($status,['Available','Busy','Responding','Unavailable','Offline'],true)) {
-            $pdo->prepare('UPDATE agencies SET operational_status=? WHERE id=?')->execute([$status,$agencyId]);
-            audit('agency_operational_status', "Agency #$agencyId status changed to $status", (int)$u['id']);
-            flash('Agency operational status updated.');
-        }
-        redirect('agencies.php');
     }
 }
 
@@ -105,7 +83,7 @@ require __DIR__ . '/inc/header.php';
   <h2>Registered organizations</h2>
   <?php if (!$agencies): ?><p class="muted">No agencies registered.</p><?php else: ?>
   <div class="table-wrap"><table>
-    <tr><th>Agency</th><th>Category</th><th>Coverage</th><th>Verification</th><th>Operations</th><th>Actions</th></tr>
+    <tr><th>Agency</th><th>Category</th><th>Coverage</th><th>Verification</th><th>Operations</th></tr>
     <?php foreach ($agencies as $a): ?>
     <tr>
       <td><strong><?= e($a['official_name']) ?></strong><br><small class="muted"><?= e($a['office_address'] ?: 'Address not recorded') ?></small></td>
@@ -113,10 +91,6 @@ require __DIR__ . '/inc/header.php';
       <td><?= (int)$a['coverage_count'] ?> barangays</td>
       <td><?= badge($a['verification_status']) ?></td>
       <td><?= badge($a['operational_status']) ?></td>
-      <td>
-        <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="operational"><input type="hidden" name="agency_id" value="<?= (int)$a['id'] ?>"><select name="operational_status" onchange="this.form.submit()"><?php foreach(['Available','Busy','Responding','Unavailable','Offline'] as $s): ?><option <?= $a['operational_status']===$s?'selected':'' ?>><?= e($s) ?></option><?php endforeach; ?></select></form>
-        <?php if ($u['role'] === 'admin'): ?><form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="verify"><input type="hidden" name="agency_id" value="<?= (int)$a['id'] ?>"><select name="verification_status" onchange="this.form.submit()"><?php foreach(['Verified','Pending Verification','Unverified','Inactive'] as $s): ?><option <?= $a['verification_status']===$s?'selected':'' ?>><?= e($s) ?></option><?php endforeach; ?></select></form><?php endif; ?>
-      </td>
     </tr>
     <?php endforeach; ?>
   </table></div>

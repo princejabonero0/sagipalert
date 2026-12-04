@@ -1,6 +1,7 @@
 <?php
 // One-time installer. Creates the database, tables and a default admin account.
 // DELETE or rename this file after a successful setup.
+// Setup is a development-only installer. Remove setup.php after initialization.
 $cfg = require __DIR__ . '/config.php';
 header('Content-Type: text/plain; charset=utf-8');
 try {
@@ -70,13 +71,79 @@ try {
         }
     }
 
-    $barangayNames = ['Calajo-an','Camp 7','Camp 8','Cuanos','Guindaruhan','Linao','Lipata','Naga','Pakigne','Poblacion Ward I','Poblacion Ward II','Poblacion Ward III','Poblacion Ward IV','Sacsac','Tungkil','Tulay','Vito','Cadulawan','Tubod'];
+    $barangayNames = ['Cadulawan','Calajo-an','Camp 7','Camp 8','Cuanos','Guindaruhan','Linao','Lipata','Manduang','Pakigne','Poblacion Ward I','Poblacion Ward II','Poblacion Ward III','Poblacion Ward IV','Tubod','Tulay','Tunghaan','Tungkil','Vito'];
+    $barangayRename = $pdo->prepare('UPDATE barangays SET name = ? WHERE name = ?');
+    $barangayRename->execute(['Manduang', 'Naga']);
+    $barangayRename->execute(['Tunghaan', 'Sacsac']);
     $barangayInsert = $pdo->prepare('INSERT IGNORE INTO barangays (name) VALUES (?)');
-    foreach ($barangayNames as $barangayName) $barangayInsert->execute([$barangayName]);
+    foreach ($barangayNames as $barangayName) {
+        $barangayInsert->execute([$barangayName]);
+        $profile = $pdo->prepare('UPDATE barangays SET
+            hall_address = COALESCE(NULLIF(hall_address, ?), ?),
+            authorized_officials = COALESCE(NULLIF(authorized_officials, ?), ?),
+            bdrrmc_info = COALESCE(NULLIF(bdrrmc_info, ?), ?),
+            bert_info = COALESCE(NULLIF(bert_info, ?), ?),
+            health_station = COALESCE(NULLIF(health_station, ?), ?),
+            emergency_personnel = COALESCE(NULLIF(emergency_personnel, ?), ?),
+            emergency_vehicles = COALESCE(NULLIF(emergency_vehicles, ?), ?),
+            rescue_equipment = COALESCE(NULLIF(rescue_equipment, ?), ?),
+            nearest_police = COALESCE(NULLIF(nearest_police, ?), ?),
+            nearest_fire = COALESCE(NULLIF(nearest_fire, ?), ?),
+            nearest_medical = COALESCE(NULLIF(nearest_medical, ?), ?)
+            WHERE name = ?');
+        $profile->execute([
+            '', 'Barangay Hall, ' . $barangayName . ', Minglanilla, Cebu',
+            '', 'Punong Barangay, Sangguniang Barangay, Barangay Secretary, and barangay-appointed emergency officials',
+            '', 'BDRRMC officers and trained barangay disaster responders',
+            '', 'Barangay Emergency Response Team (BERT) and designated barangay responders',
+            '', 'Barangay Health Station for ' . $barangayName,
+            '', 'BDRRMC officers, BERT members, barangay health workers, tanods, and duty personnel',
+            '', 'Barangay emergency vehicle or utility vehicle — availability to be confirmed',
+            '', 'First aid kit, stretcher, rescue rope, flashlight, whistle, and handheld radio — inventory to be confirmed',
+            '', 'PNP Minglanilla Police Station',
+            '', 'Minglanilla Fire Station / BFP Minglanilla',
+            '', 'San Lucas Medical Center or nearest available medical facility',
+            $barangayName,
+        ]);
+    }
+
+    $barangayCoordinates = [
+        'Cadulawan' => [10.2569264,123.7855730], 'Calajo-an' => [10.2396900,123.8025683],
+        'Camp 7' => [10.3220901,123.7731465], 'Camp 8' => [10.3108269,123.7548844],
+        'Cuanos' => [10.2861647,123.7938405], 'Guindaruhan' => [10.2611060,123.7634982],
+        'Linao' => [10.2546036,123.8098978], 'Lipata' => [10.2549692,123.8108861],
+        'Manduang' => [10.2787159,123.7856083], 'Pakigne' => [10.2511072,123.8055744],
+        'Poblacion Ward I' => [10.2445568,123.7979595], 'Poblacion Ward II' => [10.2429046,123.7941808],
+        'Poblacion Ward III' => [10.2461293,123.7962892], 'Poblacion Ward IV' => [10.2465562,123.7941156],
+        'Tubod' => [10.2637769,123.7988735], 'Tulay' => [10.2389623,123.7914088],
+        'Tunghaan' => [10.2454911,123.7808689], 'Tungkil' => [10.2446681,123.8137420],
+        'Vito' => [10.2548450,123.7921218],
+    ];
+    $coordinateUpdate = $pdo->prepare('UPDATE barangays SET latitude = COALESCE(latitude, ?), longitude = COALESCE(longitude, ?) WHERE name = ?');
+    foreach ($barangayCoordinates as $barangayName => [$latitude, $longitude]) {
+        $coordinateUpdate->execute([$latitude, $longitude, $barangayName]);
+    }
 
     $categories = ['Municipal Disaster and Emergency Management','Command Center','Police and Public Safety','Fire Protection and Rescue','Medical and Healthcare','Barangay Emergency Response','Humanitarian and Social Welfare','Utility and Infrastructure'];
     $categoryInsert = $pdo->prepare('INSERT IGNORE INTO agency_categories (name) VALUES (?)');
     foreach ($categories as $category) $categoryInsert->execute([$category]);
+
+    $barangayContacts = [
+        'Calajo-an' => ['0977 288 3251', null],
+        'Lipata' => ['(032) 272 4541', null],
+        'Pakigne' => ['(032) 272 4983', null],
+        'Poblacion Ward I' => ['(032) 564 2413', null],
+        'Poblacion Ward II' => ['0975 918 1480', null],
+        'Poblacion Ward IV' => ['+63 929 869 7235', null],
+        'Tubod' => ['(032) 272 7193', null],
+        'Tulay' => ['(032) 266 3711', 'barangaytulay00@gmail.com'],
+        'Tunghaan' => ['(032) 273 8603', null],
+        'Tungkil' => ['(032) 260 3228', null],
+    ];
+    $contactUpdate = $pdo->prepare('UPDATE barangays SET contact_number = COALESCE(contact_number, ?), contact_email = COALESCE(contact_email, ?) WHERE name = ?');
+    foreach ($barangayContacts as $barangayName => [$phone, $email]) {
+        $contactUpdate->execute([$phone, $email, $barangayName]);
+    }
 
     echo "\nSetup complete. Log in at login.php, CHANGE these passwords, then delete setup.php.\n";
 } catch (Throwable $e) {

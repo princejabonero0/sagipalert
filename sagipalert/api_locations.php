@@ -35,6 +35,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE latitude=VALUES(latitude), longitude=VALUES(longitude), accuracy_meters=VALUES(accuracy_meters), updated_at=NOW()';
     try {
         $pdo->prepare($sql)->execute([(int)$u['id'], $id, $lat, $lng, $accuracy]);
+
+        $incidentLat = $inc['latitude'] !== null ? (float)$inc['latitude'] : null;
+        $incidentLng = $inc['longitude'] !== null ? (float)$inc['longitude'] : null;
+        if ($incidentLat !== null && $incidentLng !== null) {
+            $lat1 = deg2rad($incidentLat);
+            $lon1 = deg2rad($incidentLng);
+            $lat2 = deg2rad($lat);
+            $lon2 = deg2rad($lng);
+            $dlat = $lat2 - $lat1;
+            $dlon = $lon2 - $lon1;
+            $distanceA = sin($dlat / 2) ** 2 + cos($lat1) * cos($lat2) * sin($dlon / 2) ** 2;
+            $distanceMeters = 6371000 * 2 * atan2(sqrt($distanceA), sqrt(1 - $distanceA));
+
+            $assignmentStatus = $distanceMeters <= 300 ? 'On Scene' : 'En Route';
+            $pdo->prepare("UPDATE assignments SET
+                assignment_status = CASE
+                    WHEN assignment_status IN ('Completed','Cancelled','Declined') THEN assignment_status
+                    WHEN ? = 'On Scene' THEN 'On Scene'
+                    ELSE 'En Route'
+                END,
+                arrived_at = CASE WHEN ? = 'On Scene' THEN COALESCE(arrived_at, NOW()) ELSE arrived_at END,
+                updated_at = NOW()
+                WHERE incident_id = ? AND responder_id = ?")
+                ->execute([$assignmentStatus, $assignmentStatus, $id, (int)$u['id']]);
+
+            if (!empty($u['agency_id'])) sync_agency_status((int)$u['agency_id']);
+
+            echo json_encode([
+                'ok' => true,
+                'assignment_status' => $assignmentStatus,
+                'distance_meters' => (int)round($distanceMeters),
+            ]);
+            exit;
+        }
     } catch (PDOException $ex) {
         http_response_code(500);
         echo json_encode(['ok' => false, 'error' => 'Live location storage is unavailable. Run setup.php again.']);

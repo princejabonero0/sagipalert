@@ -55,7 +55,7 @@ require __DIR__ . '/inc/header.php';
     <h1>Hello, <?= e(explode(' ', $u['full_name'])[0]) ?></h1>
   </div>
   <?php if ($u['role'] === 'resident'): ?>
-    <a class="btn" href="report.php">+ Report an incident</a>
+    <a class="btn" href="report.php#full-report">+ Report an incident</a>
   <?php endif; ?>
 </div>
 <p class="sub"><?= e($overviewText) ?></p>
@@ -84,4 +84,17 @@ require __DIR__ . '/inc/header.php';
   </div>
   <?php endif; ?>
 </div>
+<div class="dashboard-actions">
+    <?php if ($u['role'] === 'resident'): ?>
+      <a class="btn btn-sos" href="report.php#sos">SOS emergency</a>
+      <a class="btn" href="report.php#full-report">Report incident</a>
+    <?php elseif (is_staff($u)): ?>
+      <a class="btn" href="incidents.php">Incident queue</a>
+      <a class="btn btn-alt" href="reports.php">Reports</a>
+      <a class="btn btn-alt" href="master_features.php">Safety controls</a>
+    <?php elseif ($u['role'] === 'responder'): ?>
+      <a class="btn" href="incidents.php">My assignments</a>
+      <a class="btn btn-alt" href="map.php">Live map</a>
+    <?php endif; ?>
+  </div>
 <?php require __DIR__ . '/inc/footer.php'; ?>

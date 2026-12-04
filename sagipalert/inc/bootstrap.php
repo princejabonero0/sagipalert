@@ -251,3 +251,24 @@ function recommend_agencies(array $incident): array {
     unset($agency);
     return $agencies;
 }
+
+function sync_agency_status(?int $agencyId): void {
+    if (!$agencyId) return;
+    $pdo = db();
+
+    $st = $pdo->prepare("SELECT assignment_status FROM assignments WHERE agency_id = ? AND assignment_status NOT IN ('Completed','Cancelled','Declined')");
+    $st->execute([$agencyId]);
+    $statuses = $st->fetchAll(PDO::FETCH_COLUMN);
+
+    $status = 'Available';
+    if ($statuses) {
+        $active = array_map('strtolower', array_map('strval', $statuses));
+        if (array_intersect($active, ['responding','on scene','operation ongoing','en route','accepted','acknowledged'])) {
+            $status = 'Responding';
+        } else {
+            $status = 'Busy';
+        }
+    }
+
+    $pdo->prepare('UPDATE agencies SET operational_status = ? WHERE id = ?')->execute([$status, $agencyId]);
+}

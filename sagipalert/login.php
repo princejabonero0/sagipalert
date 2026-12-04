@@ -17,6 +17,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$user['id'];
         db()->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?')->execute([$user['id']]);
+        if ($user['role'] === 'responder' && !empty($user['agency_id'])) {
+            db()->prepare("UPDATE agencies SET operational_status='Available' WHERE id=?")->execute([(int)$user['agency_id']]);
+        }
         audit('login', 'User logged in', (int)$user['id']);
         redirect('dashboard.php');
     } else {
