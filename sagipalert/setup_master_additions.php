@@ -1,6 +1,16 @@
 <?php
 require __DIR__ . '/inc/bootstrap.php';
 
+$remoteAddress = $_SERVER['REMOTE_ADDR'] ?? '';
+if (!in_array($remoteAddress, ['127.0.0.1', '::1'], true)) {
+    http_response_code(403);
+    exit('Master setup is restricted to local server access.');
+}
+if (is_file(__DIR__ . '/.setup.lock')) {
+    http_response_code(403);
+    exit('Setup is locked. Master setup cannot be rerun.');
+}
+
 $pdo = db();
 $sql = file_get_contents(__DIR__ . '/schema_master_additions.sql');
 if ($sql === false) {

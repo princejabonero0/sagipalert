@@ -5,6 +5,18 @@
 $cfg = require __DIR__ . '/config.php';
 header('Content-Type: text/plain; charset=utf-8');
 try {
+    $remoteAddress = $_SERVER['REMOTE_ADDR'] ?? '';
+    $isLocal = in_array($remoteAddress, ['127.0.0.1', '::1'], true);
+    if (!$isLocal) {
+        http_response_code(403);
+        exit('Setup is restricted to local server access.');
+    }
+    $setupLock = __DIR__ . '/.setup.lock';
+    if (is_file($setupLock)) {
+        http_response_code(403);
+        exit('Setup is locked. Remove .setup.lock only to perform an authorized database reset.');
+    }
+
     $pdo = new PDO('mysql:host=' . $cfg['db_host'] . ';charset=utf8mb4', $cfg['db_user'], $cfg['db_pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     $name = preg_replace('/[^A-Za-z0-9_]/', '', $cfg['db_name']);
     $pdo->exec("CREATE DATABASE IF NOT EXISTS `$name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
@@ -145,6 +157,7 @@ try {
         $contactUpdate->execute([$phone, $email, $barangayName]);
     }
 
+    file_put_contents($setupLock, 'SagipAlert setup completed at ' . date('c') . PHP_EOL, LOCK_EX);
     echo "\nSetup complete. Log in at login.php, CHANGE these passwords, then delete setup.php.\n";
 } catch (Throwable $e) {
     http_response_code(500);

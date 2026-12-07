@@ -85,8 +85,15 @@ require __DIR__ . '/inc/header.php';
 <p class="sub">Create staff accounts, assign roles and control access.</p>
 <?php foreach ($errors as $er): ?><div class="alert alert-error"><?= e($er) ?></div><?php endforeach; ?>
 
-<form method="post" class="card">
-  <h2>Add user</h2>
+<div class="admin-toolbar">
+  <div><label for="user-search">Search users</label><input id="user-search" type="search" placeholder="Name or email"></div>
+  <div><label for="role-filter">Role</label><select id="role-filter"><option value="">All roles</option><?php foreach ($roles as $r): ?><option value="<?= e($r) ?>"><?= ucfirst($r) ?></option><?php endforeach; ?></select></div>
+  <div><label for="status-filter">Status</label><select id="status-filter"><option value="">All statuses</option><option value="active">Active</option><option value="disabled">Disabled</option></select></div>
+</div>
+
+<details class="card admin-create-panel">
+  <summary><strong>Add user</strong></summary>
+<form method="post">
   <?= csrf_field() ?><input type="hidden" name="action" value="create">
   <div class="row">
     <div><label>Full name</label><input name="full_name" required></div>
@@ -99,17 +106,19 @@ require __DIR__ . '/inc/header.php';
   </div>
   <p><button class="btn">Create user</button></p>
 </form>
+</details>
 
 <div class="card">
-<table>
+<div class="table-wrap">
+<table id="users-table">
   <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr>
   <?php foreach ($users as $x): ?>
-  <tr>
+  <tr class="user-row" data-role="<?= e($x['role']) ?>" data-status="<?= $x['is_active'] ? 'active' : 'disabled' ?>" data-search="<?= e(strtolower($x['full_name'].' '.$x['email'])) ?>">
     <td><?= e($x['full_name']) ?><?= $x['responder_unit'] ? '<br><small class="muted">' . e($x['responder_unit']) . '</small>' : '' ?></td>
     <td><?= e($x['email']) ?></td>
     <td>
       <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="role"><input type="hidden" name="user_id" value="<?= (int)$x['id'] ?>">
-        <select name="role" onchange="this.form.submit()" style="width:auto" <?= (int)$x['id'] === (int)$me['id'] ? 'disabled' : '' ?>>
+        <select name="role" onchange="if(confirm('Change this user role?')) this.form.submit(); else this.value=this.querySelector('option[selected]').value" style="width:auto" <?= (int)$x['id'] === (int)$me['id'] ? 'disabled' : '' ?>>
           <?php foreach ($roles as $r): ?><option value="<?= $r ?>" <?= $x['role'] === $r ? 'selected' : '' ?>><?= ucfirst($r) ?></option><?php endforeach; ?>
         </select></form>
     </td>
@@ -117,11 +126,11 @@ require __DIR__ . '/inc/header.php';
     <td>
       <?php if ((int)$x['id'] !== (int)$me['id']): ?>
       <form method="post" class="inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="user_id" value="<?= (int)$x['id'] ?>">
-        <button class="btn btn-alt btn-sm"><?= $x['is_active'] ? 'Disable' : 'Enable' ?></button></form>
+        <button class="btn btn-alt btn-sm" onclick="return confirm('<?= $x['is_active'] ? 'Disable' : 'Enable' ?> this account?')"><?= $x['is_active'] ? 'Disable' : 'Enable' ?></button></form>
       <?php endif; ?>
-      <form method="post" class="inline" onsubmit="var p=prompt('New password for <?= e(addslashes($x['full_name'])) ?> (8+ chars, letters and numbers):');if(!p)return false;this.new_password.value=p;return true;">
-        <?= csrf_field() ?><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="<?= (int)$x['id'] ?>"><input type="hidden" name="new_password">
-        <button class="btn btn-alt btn-sm">Reset password</button></form>
+      <form method="post" class="inline user-reset-form"><?= csrf_field() ?><input type="hidden" name="action" value="reset"><input type="hidden" name="user_id" value="<?= (int)$x['id'] ?>">
+        <input type="password" name="new_password" minlength="8" placeholder="New password" required style="width:130px">
+        <button class="btn btn-alt btn-sm" onclick="return confirm('Reset this user password?')">Reset password</button></form>
       <?php if ($x['role'] === 'responder'): ?>
       <form method="post" class="inline">
         <?= csrf_field() ?><input type="hidden" name="action" value="location"><input type="hidden" name="user_id" value="<?= (int)$x['id'] ?>">
@@ -135,4 +144,24 @@ require __DIR__ . '/inc/header.php';
   <?php endforeach; ?>
 </table>
 </div>
+</div>
+<script>
+(function(){
+  const search=document.getElementById('user-search');
+  const role=document.getElementById('role-filter');
+  const status=document.getElementById('status-filter');
+  function filterUsers(){
+    const query=(search?.value||'').trim().toLowerCase();
+    document.querySelectorAll('.user-row').forEach(row=>{
+      const matchesSearch=!query||row.dataset.search.includes(query);
+      const matchesRole=!role.value||row.dataset.role===role.value;
+      const matchesStatus=!status.value||row.dataset.status===status.value;
+      row.style.display=(matchesSearch&&matchesRole&&matchesStatus)?'':'none';
+    });
+  }
+  search?.addEventListener('input',filterUsers);
+  role?.addEventListener('change',filterUsers);
+  status?.addEventListener('change',filterUsers);
+})();
+</script>
 <?php require __DIR__ . '/inc/footer.php'; ?>

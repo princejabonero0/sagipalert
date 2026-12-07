@@ -16,7 +16,7 @@ if (is_staff($u)) {
         'Active responses' => count_where($pdo, "i.status IN ('Assigned','Responding')"),
         'Resolved today' => count_where($pdo, "i.status = 'Resolved' AND DATE(i.resolved_at) = CURDATE()"),
     ];
-    $recent = $pdo->query("SELECT i.*, u.full_name AS reporter FROM incidents i JOIN users u ON u.id = i.reporter_id
+    $recent = $pdo->query("SELECT i.*, COALESCE(u.full_name, i.reporter_name, 'Guest resident') AS reporter FROM incidents i LEFT JOIN users u ON u.id = i.reporter_id
         WHERE i.status IN ('Reported','Verified','Assigned','Responding')
         ORDER BY FIELD(i.priority,'Critical','High','Medium','Low') , i.created_at DESC LIMIT 10")->fetchAll();
     $recentTitle = 'Open incidents (urgent first)';
@@ -84,17 +84,19 @@ require __DIR__ . '/inc/header.php';
   </div>
   <?php endif; ?>
 </div>
+<?php if (in_array($u['role'], ['resident', 'responder', 'dispatcher'], true)): ?>
 <div class="dashboard-actions">
     <?php if ($u['role'] === 'resident'): ?>
       <a class="btn btn-sos" href="report.php#sos">SOS emergency</a>
       <a class="btn" href="report.php#full-report">Report incident</a>
-    <?php elseif (is_staff($u)): ?>
-      <a class="btn" href="incidents.php">Incident queue</a>
-      <a class="btn btn-alt" href="reports.php">Reports</a>
-      <a class="btn btn-alt" href="master_features.php">Safety controls</a>
     <?php elseif ($u['role'] === 'responder'): ?>
       <a class="btn" href="incidents.php">My assignments</a>
       <a class="btn btn-alt" href="map.php">Live map</a>
+    <?php else: ?>
+      <a class="btn" href="incidents.php">Incident queue</a>
+      <a class="btn btn-alt" href="agencies.php">Agencies</a>
+      <a class="btn btn-alt" href="reports.php">Reports</a>
     <?php endif; ?>
   </div>
+<?php endif; ?>
 <?php require __DIR__ . '/inc/footer.php'; ?>

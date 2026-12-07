@@ -71,13 +71,17 @@ $htmlLang = $language === 'ceb' ? 'ceb' : 'en';
       <?= nav_link('incidents.php', 'My assignments', $self) ?>
       <?= nav_link('map.php', 'Live map', $self) ?>
     <?php elseif (is_staff($u)): ?>
+      <span class="sidebar-group-label">Operations</span>
       <?= nav_link('incidents.php', 'Incident queue', $self) ?>
       <?= nav_link('map.php', 'Municipal map', $self) ?>
+      <span class="sidebar-group-label">Management</span>
       <?= nav_link('agencies.php', 'Agencies', $self) ?>
       <?= nav_link('barangays.php', 'Barangays', $self) ?>
+      <span class="sidebar-group-label">Records</span>
       <?= nav_link('reports.php', 'Reports', $self) ?>
       <?= nav_link('master_features.php', 'Safety controls', $self) ?>
       <?php if ($u['role'] === 'admin'): ?>
+        <span class="sidebar-group-label">Admin</span>
         <?= nav_link('users.php', 'Users', $self) ?>
         <?= nav_link('audit.php', 'Audit trail', $self) ?>
       <?php endif; ?>

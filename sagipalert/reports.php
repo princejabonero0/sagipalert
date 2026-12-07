@@ -1,4 +1,5 @@
 <?php
+// SagipAlert operational reports. Every KPI, chart, table and export reuses $whereSql and $params.
 require __DIR__ . '/inc/bootstrap.php';
 $u = require_role('dispatcher', 'admin');
 $pdo = db();

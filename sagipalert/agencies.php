@@ -8,7 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $action = $_POST['action'] ?? '';
 
-    if ($action === 'create') {
+    if ($action === 'create' && $u['role'] === 'admin') {
         $name = trim($_POST['official_name'] ?? '');
         $category = trim($_POST['category'] ?? '');
         $address = trim($_POST['office_address'] ?? '');
@@ -55,9 +55,14 @@ require __DIR__ . '/inc/header.php';
 <div class="page-header"><div><span class="eyebrow">Municipal integration</span><h1>Agency Directory</h1></div></div>
 <p class="sub">Verified agencies may be operationally assigned. Pending, unverified, or inactive records are advisory and must not be presented as confirmed hotlines.</p>
 <?php foreach ($errors as $er): ?><div class="alert alert-error"><?= e($er) ?></div><?php endforeach; ?>
+<div class="admin-toolbar">
+  <div><label for="agency-search">Search agencies</label><input id="agency-search" type="search" placeholder="Agency or category"></div>
+  <div><label for="agency-status-filter">Status</label><select id="agency-status-filter"><option value="">All statuses</option><option value="Available">Available</option><option value="Busy">Busy</option><option value="Responding">Responding</option><option value="Unavailable">Unavailable</option><option value="Offline">Offline</option></select></div>
+</div>
+
 <?php if ($u['role'] === 'admin'): ?>
-<div class="card">
-  <h2>Register agency</h2>
+<details class="card admin-create-panel">
+  <summary><strong>Register agency</strong></summary>
   <form method="post">
     <?= csrf_field() ?><input type="hidden" name="action" value="create">
     <div class="row">
@@ -76,7 +81,7 @@ require __DIR__ . '/inc/header.php';
     </fieldset>
     <p><button class="btn">Register agency</button></p>
   </form>
-</div>
+</details>
 <?php endif; ?>
 
 <div class="card">
@@ -85,7 +90,7 @@ require __DIR__ . '/inc/header.php';
   <div class="table-wrap"><table>
     <tr><th>Agency</th><th>Category</th><th>Coverage</th><th>Verification</th><th>Operations</th></tr>
     <?php foreach ($agencies as $a): ?>
-    <tr>
+    <tr class="agency-row" data-status="<?= e($a['operational_status']) ?>" data-search="<?= e(strtolower($a['official_name'].' '.$a['category'])) ?>">
       <td><strong><?= e($a['official_name']) ?></strong><br><small class="muted"><?= e($a['office_address'] ?: 'Address not recorded') ?></small></td>
       <td><?= e($a['category']) ?></td>
       <td><?= (int)$a['coverage_count'] ?> barangays</td>
@@ -96,4 +101,18 @@ require __DIR__ . '/inc/header.php';
   </table></div>
   <?php endif; ?>
 </div>
+<script>
+(function(){
+  const search=document.getElementById('agency-search');
+  const status=document.getElementById('agency-status-filter');
+  function filterAgencies(){
+    const q=(search?.value||'').trim().toLowerCase();
+    document.querySelectorAll('.agency-row').forEach(row=>{
+      row.style.display=(!q||row.dataset.search.includes(q))&&(!status.value||row.dataset.status===status.value)?'':'none';
+    });
+  }
+  search?.addEventListener('input',filterAgencies);
+  status?.addEventListener('change',filterAgencies);
+})();
+</script>
 <?php require __DIR__ . '/inc/footer.php'; ?>

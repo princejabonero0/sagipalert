@@ -1,0 +1,4 @@
+# SagipAlert web-root protection
+<FilesMatch "^(\.htaccess|\.setup\.lock|config\.php|setup\.php|setup_master_additions\.php|schema.*\.sql)$">
+  Require all denied
+</FilesMatch>
