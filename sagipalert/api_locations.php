@@ -23,6 +23,8 @@ if (!$isGuest) {
 if (!$allowed) { http_response_code(403); echo json_encode(['ok' => false, 'error' => 'Access denied']); exit; }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $_POST = array_merge($_POST, is_array($body) ? $body : []);
+    csrf_check();
     if (!$u || $u['role'] !== 'responder') { http_response_code(403); echo json_encode(['ok' => false, 'error' => 'Only responders may publish location']); exit; }
     $lat = (float)($_POST['latitude'] ?? ($body['latitude'] ?? 0));
     $lng = (float)($_POST['longitude'] ?? ($body['longitude'] ?? 0));

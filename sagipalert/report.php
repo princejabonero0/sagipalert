@@ -65,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->commit();
             } catch (Throwable $exception) {
                 $pdo->rollBack();
+                error_log('SagipAlert SOS submission failed: ' . $exception->getMessage());
                 $errors[] = 'The SOS alert could not be submitted.';
             }
 
@@ -87,9 +88,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (mb_strlen($v['address']) < 3) $errors[] = 'Enter a street, landmark, or address.';
         if (!preg_match('/^[0-9+() -]{7,20}$/', $v['reporter_phone'])) $errors[] = 'Enter a valid mobile number.';
 
-        $date = DateTime::createFromFormat('Y-m-d\TH:i', $v['incident_datetime']);
-        if (!$date) $errors[] = 'Enter a valid incident date and time.';
-        elseif ($date->getTimestamp() > time() + 300) $errors[] = 'Incident date and time cannot be in the future.';
+        $date = DateTime::createFromFormat('!Y-m-d\TH:i', $v['incident_datetime'], new DateTimeZone(cfg('timezone')));
+        $dateErrors = $date ? DateTime::getLastErrors() : false;
+        if (!$date || ($dateErrors !== false && ($dateErrors['warning_count'] > 0 || $dateErrors['error_count'] > 0)) || $date->format('Y-m-d\TH:i') !== $v['incident_datetime']) {
+            $errors[] = 'Enter a valid incident date and time.';
+        } elseif ($date->getTimestamp() > time() + 300) {
+            $errors[] = 'Incident date and time cannot be in the future.';
+        }
 
         $lat = $v['latitude'] !== '' ? (float)$v['latitude'] : null;
         $lng = $v['longitude'] !== '' ? (float)$v['longitude'] : null;
@@ -161,6 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->commit();
             } catch (Throwable $e) {
                 $pdo->rollBack();
+                error_log('SagipAlert incident submission failed: ' . $e->getMessage());
                 $errors[] = 'The incident report could not be submitted.';
             }
 
@@ -192,7 +198,12 @@ require __DIR__ . '/inc/header.php';
   <div class="container mt-5">
     <h1 id="report-page-title">Report Incident</h1>
 
-    <div class="card sos-card" id="sos-card">
+    <div class="report-mode-switch" role="tablist" aria-label="Report mode">
+      <button type="button" class="report-mode-button active" id="show-sos-mode" role="tab" aria-controls="sos-card">SOS Emergency</button>
+      <button type="button" class="report-mode-button" id="show-full-mode" role="tab" aria-controls="full-report-section">Report Emergency</button>
+    </div>
+
+    <div class="card sos-card" id="sos-card" role="tabpanel">
       <span class="eyebrow">Immediate danger</span>
       <h2>Send SOS</h2>
       <p class="muted">Mobile number, incident type, and barangay are required. GPS is captured automatically when available.</p>
@@ -220,7 +231,7 @@ require __DIR__ . '/inc/header.php';
       </form>
     </div>
 
-    <div id="full-report-section" hidden style="display:none">
+    <div id="full-report-section" style="display:none" role="tabpanel">
       <form action="" method="post" id="incidentForm" enctype="multipart/form-data">
         <?= csrf_field() ?>
         <input type="hidden" name="device_id" id="device_id">
@@ -308,8 +319,6 @@ require __DIR__ . '/inc/header.php';
       </div>
     <?php endif; ?>
   </div>
-
-  <?php include 'inc/footer.php'; ?>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.5.2/js/bootstrap.bundle.min.js"></script>
@@ -436,6 +445,38 @@ require __DIR__ . '/inc/header.php';
 
     const sosDeviceInput = document.getElementById('sos_device_id');
     if (sosDeviceInput) sosDeviceInput.value = deviceId;
+
+    const showSosModeButton = document.getElementById('show-sos-mode');
+    const showFullModeButton = document.getElementById('show-full-mode');
+    const sosCard = document.getElementById('sos-card');
+    const fullReportSection = document.getElementById('full-report-section');
+
+    function updateReportMode() {
+      const isSosMode = location.hash === '#sos' || !location.hash;
+      if (isSosMode) {
+        sosCard.style.display = 'block';
+        fullReportSection.style.display = 'none';
+        showSosModeButton.classList.add('active');
+        showFullModeButton.classList.remove('active');
+      } else {
+        sosCard.style.display = 'none';
+        fullReportSection.style.display = 'block';
+        showSosModeButton.classList.remove('active');
+        showFullModeButton.classList.add('active');
+      }
+    }
+
+    window.addEventListener('hashchange', updateReportMode);
+    updateReportMode();
+
+    showSosModeButton.addEventListener('click', function() {
+      location.hash = 'sos';
+      updateReportMode();
+    });
+
+    showFullModeButton.addEventListener('click', function() {
+      location.hash = 'full-report';
+      updateReportMode();
+    });
   </script>
-<p class="noprint"><button class="btn btn-alt" onclick="window.print()">Print incident record</button></p>
 <?php require __DIR__ . '/inc/footer.php'; ?>

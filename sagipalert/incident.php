@@ -723,7 +723,7 @@ require __DIR__ . '/inc/header.php';
         method: 'POST',
         credentials: 'same-origin',
         headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({incident_id:incidentId, latitude:pos.coords.latitude, longitude:pos.coords.longitude, accuracy:pos.coords.accuracy})
+        body: JSON.stringify({incident_id:incidentId, csrf: document.querySelector('[name="csrf"]')?.value || '', latitude:pos.coords.latitude, longitude:pos.coords.longitude, accuracy:pos.coords.accuracy})
       })
         .then(response => response.json().then(data => ({ok: response.ok, data: data})))
         .then(result => {

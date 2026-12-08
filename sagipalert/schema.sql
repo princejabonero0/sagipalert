@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS assignments (
     declined_reason TEXT NULL,
     arrived_at DATETIME NULL,
     cancelled_at DATETIME NULL,
+    completed_at DATETIME NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE,
     FOREIGN KEY (responder_id) REFERENCES users(id),

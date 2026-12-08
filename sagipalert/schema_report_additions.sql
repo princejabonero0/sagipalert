@@ -24,6 +24,10 @@ BEGIN
         SET @sql='ALTER TABLE assignments ADD COLUMN accepted_at DATETIME NULL AFTER acknowledged_at'; PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
     END IF;
 
+    IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=incidents_schema AND TABLE_NAME='assignments' AND COLUMN_NAME='completed_at') THEN
+        SET @sql='ALTER TABLE assignments ADD COLUMN completed_at DATETIME NULL AFTER arrived_at'; PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+    END IF;
+
     IF NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=incidents_schema AND TABLE_NAME='incidents' AND INDEX_NAME='idx_incidents_created_at') THEN
         SET @sql='ALTER TABLE incidents ADD INDEX idx_incidents_created_at (created_at)'; PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
     END IF;

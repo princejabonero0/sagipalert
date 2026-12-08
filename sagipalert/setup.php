@@ -44,7 +44,8 @@ try {
         'assignment_status' => "assignment_status VARCHAR(30) NOT NULL DEFAULT 'Pending'", 'priority' => "priority VARCHAR(20) NOT NULL DEFAULT 'Medium'",
         'notified_at' => 'notified_at DATETIME NULL', 'acknowledged_at' => 'acknowledged_at DATETIME NULL',
         'declined_reason' => 'declined_reason TEXT NULL', 'arrived_at' => 'arrived_at DATETIME NULL',
-        'cancelled_at' => 'cancelled_at DATETIME NULL', 'updated_at' => 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'
+        'cancelled_at' => 'cancelled_at DATETIME NULL', 'completed_at' => 'completed_at DATETIME NULL',
+        'updated_at' => 'updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'
     ];
     foreach ($assignmentColumns as $column => $definition) {
         $check = $pdo->prepare("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'assignments' AND COLUMN_NAME = ?");
